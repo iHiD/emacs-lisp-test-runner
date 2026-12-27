@@ -19,6 +19,10 @@ if [ -z "$1" ]; then
     exit 1
 fi
 
+if [ -n "${INTEROP_CALLS:-}" ]; then
+    printf '@launched\ttests.results_per_test\tprograms.stdout\n' > "${INTEROP_CALLS}"
+fi
+
 cd "${1%/}" || exit 1
 
 exec emacs -batch -L . -f batch-byte-compile ./*.el

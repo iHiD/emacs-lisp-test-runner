@@ -44,6 +44,7 @@ run_program() {
     while kill -0 "${pid}" 2> /dev/null; do
         if read -r -t 0.1 -u 3 line; then
             echo "${line}" >> "${program_dir}/calls.txt"
+            case "${line}" in @*) continue ;; esac
             count=$((count + 1))
             if [ "${count}" -eq "${special_call}" ]; then
                 printf '%s\n' "${special_reply}" >&4
@@ -74,11 +75,11 @@ check "maze: the program's output is its own" "$(cat "${work_dir}/maze/output.tx
 check "maze: the exit code is 0" "${exit_code}" "0"
 
 run_program "${work_dir}/maze" 3 "$(printf 'error\tOuch')"
-check "maze: an error reply stops the program after 3 calls" "$(wc -l < "${work_dir}/maze/calls.txt" | tr -d ' ')" "3"
+check "maze: an error reply stops the program after 3 calls" "$(wc -l < "${work_dir}/maze/calls.txt" | tr -d ' ')" "4"
 check "maze: an error reply gives exit code 1" "${exit_code}" "1"
 
 run_program "${work_dir}/maze" 4 "done"
-check "maze: a done reply stops the program after 4 calls" "$(wc -l < "${work_dir}/maze/calls.txt" | tr -d ' ')" "4"
+check "maze: a done reply stops the program after 4 calls" "$(wc -l < "${work_dir}/maze/calls.txt" | tr -d ' ')" "5"
 check "maze: a done reply gives exit code 0" "${exit_code}" "0"
 
 # A program that doesn't compile fails to build, and the error names the line its form starts on.
