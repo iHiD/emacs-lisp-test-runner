@@ -24,7 +24,7 @@ fi
 runner_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${1%/}" || exit 1
 
-features='tests.results_per_test\tprograms.stdout'
+features='tests.results_per_test\tprograms.stdout\tprograms.structured_errors'
 if [ -f main-traced.elc ]; then
     features="${features}\tprograms.executed_lines"
 fi

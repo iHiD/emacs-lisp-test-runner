@@ -42,7 +42,7 @@ run_program() {
 
     : > "${program_dir}/calls.txt"
     while kill -0 "${pid}" 2> /dev/null; do
-        if read -r -t 0.1 -u 3 line; then
+        if IFS= read -r -t 0.1 -u 3 line; then
             echo "${line}" >> "${program_dir}/calls.txt"
             case "${line}" in @*) continue ;; esac
             count=$((count + 1))
@@ -56,7 +56,7 @@ run_program() {
     wait "${pid}"
     exit_code=$?
     # The program can send its last events just before it stops.
-    while read -r -t 0.1 -u 3 line; do
+    while IFS= read -r -t 0.1 -u 3 line; do
         echo "${line}" >> "${program_dir}/calls.txt"
     done
 
@@ -105,9 +105,33 @@ check "line-limit: the program finishes" "$(cat "${work_dir}/line-limit/output.t
 
 # A program that doesn't compile fails to build, and the error names the line its form starts on.
 cp -r "${programs_dir}/does-not-compile" "${work_dir}/does-not-compile"
-"${bin_dir}/build-program.sh" "${work_dir}/does-not-compile" 2> "${work_dir}/does-not-compile/build.txt"
+INTEROP_CALLS="${work_dir}/does-not-compile/build-calls.txt" \
+    "${bin_dir}/build-program.sh" "${work_dir}/does-not-compile" 2> "${work_dir}/does-not-compile/build.txt"
 check "does-not-compile: the build exits with 1" "$?" "1"
 check "does-not-compile: the error names line 4" "$(grep -c '^main\.el:4:[0-9]*: Error: ' "${work_dir}/does-not-compile/build.txt")" "1"
+check "does-not-compile: the build sends the error" "$(tail -n 1 "${work_dir}/does-not-compile/build-calls.txt")" \
+    "$(printf '@error_raised\tcompile\t4\twrong-type-argument\tWrong type argument: listp, 2\tfile\tmain.el\tstart_column\t2\traw\tmain.el:4:2: Error: Wrong type argument: listp, 2')"
+
+# A missing bracket is a syntax error on the line of the form it doesn't close.
+cp -r "${programs_dir}/syntax-error" "${work_dir}/syntax-error"
+INTEROP_CALLS="${work_dir}/syntax-error/build-calls.txt" \
+    "${bin_dir}/build-program.sh" "${work_dir}/syntax-error" 2> /dev/null
+check "syntax-error: the build exits with 1" "$?" "1"
+check "syntax-error: the build sends the error" "$(tail -n 1 "${work_dir}/syntax-error/build-calls.txt" | cut -f 1-9)" \
+    "$(printf '@error_raised\tsyntax\t6\tend-of-file\tEnd of file during parsing\tfile\tmain.el\tstart_column\t1')"
+
+# An error at run time names its line, and the calls in main.el it happened in.
+cp -r "${programs_dir}/runtime-error" "${work_dir}/runtime-error"
+"${bin_dir}/build-program.sh" "${work_dir}/runtime-error" 2> /dev/null
+rm "${work_dir}/runtime-error/main.el"
+run_program "${work_dir}/runtime-error" 0 ""
+check "runtime-error: the exit code is not 0" "$([ "${exit_code}" -ne 0 ] && echo yes)" "yes"
+check "runtime-error: the error and its frames arrive after the call" "$(grep -e '^@error' -e '^move' "${work_dir}/runtime-error/calls.txt")" "$(printf '%s\n' \
+    "$(printf 'move\t6')" \
+    "$(printf '@error_raised\truntime\t7\twrong-type-argument\tWrong type argument: listp, 5\tfile\tmain.el')" \
+    "$(printf '@error_frame_added\t7\tmain.el\tinner')" \
+    "$(printf '@error_frame_added\t10\tmain.el\touter')" \
+    "$(printf '@error_frame_added\t12\tmain.el\t')")"
 
 if [ "${failures}" -eq 0 ]; then
     echo "SUCCESS: All program tests passed"

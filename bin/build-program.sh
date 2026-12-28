@@ -21,19 +21,23 @@ if [ -z "$1" ]; then
     exit 1
 fi
 
+# The build inherits this open end of the calls pipe, so a caller that reads
+# the pipe until it closes also reads the build's errors.
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\n' > "${INTEROP_CALLS}"
+    exec 9> "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.structured_errors\tprograms.executed_lines\n' >&9
 fi
 
 runner_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${1%/}" || exit 1
 
-emacs -batch -L . -f batch-byte-compile ./*.el || exit $?
-
 # The tracer runs much faster compiled. The image compiles it when it is built.
 if [ ! "${runner_dir}/program/worlds-trace.elc" -nt "${runner_dir}/program/worlds-trace.el" ]; then
     emacs -batch -f batch-byte-compile "${runner_dir}/program/worlds-trace.el" > /dev/null 2>&1
 fi
+
+emacs -batch -L . -L "${runner_dir}/program" -l worlds-trace -f worlds-trace-report-errors \
+    -f batch-byte-compile ./*.el || exit $?
 
 # The plain build has already shown the compiler's warnings.
 emacs -batch -L . -L "${runner_dir}/program" -l worlds-trace -f worlds-trace-compile main.el > /dev/null 2>&1
