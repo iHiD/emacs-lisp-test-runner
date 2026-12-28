@@ -53,15 +53,42 @@ When you've made modifications to the code that will result in a new "golden" st
 A caller that runs one program several times builds it once, so building and running are two scripts.
 
 `./bin/build-program.sh <program-dir>` byte-compiles every `.el` file in that folder, and leaves each `.elc` file next to its source.
+It then compiles `main.el` a second time with the tracer in `program/worlds-trace.el`, to `main-traced.elc`.
 The compiler's errors and warnings go to the error output, each with its file and line, as in `main.el:4:2: Error: Wrong type argument: listp, 2`.
 The exit code is the compiler's, so a program that doesn't compile gives 1.
 
-`./bin/run-program.sh <program-dir>` runs that program once by loading `main.elc`, with the folder on the load path.
+`./bin/run-program.sh <program-dir>` runs that program once by loading `main-traced.elc`, with the folder on the load path.
+If the traced copy didn't compile, it loads `main.elc`.
 The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+The run leaves out `programs.executed_lines` if the traced copy didn't compile.
+
+### The tracer
+
+The byte compiler reads each symbol with its position in the file.
+While it compiles the traced copy, an advice wraps each top-level form in a macro.
+That macro expands the form one macro at a time, and puts a call in front of each form read from the file, so lines inside `dolist`, `pcase` and the program's own macros are found.
+The run sends these on the calls pipe:
+
+- `@line_started` before each line, and again each time the first form on the line runs again, so each pass of a loop shows.
+  A call made by a macro's expansion runs on the macro's line, so the step of a `dotimes` or `dolist` shows its first line again.
+- `@variable_changed` for each variable named in `main.el` that a line sets with `setq` or binds with `let`, and for a variable whose contents a line changes through `setf`, `push`, `cl-incf`, `puthash` or `aset`.
+  A function's parameters are sent with its `defun` line.
+  Values are written by `prin1`, so a string is in quotes, and a function is written as `#<function>`.
+- `@lines_stopped` after 10,000 lines, after which the program carries on untraced.
+
+A change made inside a function that the program calls, such as `(nreverse items)`, sends no event.
+Names that start with `_` are left out.
+
+The events wait in a list and are sent before each call and when the program ends, so they stay in order with the calls.
+The run calls `interop-connect` before it loads the program, so the events come after `program_started`.
+Each function binds the current line again, so the caller's line comes back when the function returns.
+The tracer also keeps a list of the calls it is in, with the line each was called from.
+
+The image compiles `program/worlds-trace.el` when it is built, because the tracer runs much faster compiled.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

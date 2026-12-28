@@ -3,6 +3,10 @@
 (defvar interop--replies nil)
 (defvar interop--unread "")
 
+;; A runner that sends its own events on the calls pipe adds a function here,
+;; so its events are sent before each call.
+(defvar interop-before-call-hook nil)
+
 (defun interop--text (value)
   (cond ((stringp value) value)
         ((numberp value) (number-to-string value))
@@ -24,6 +28,7 @@
       (setq interop--unread (if end (substring interop--unread (1+ end)) "")))))
 
 (defun interop--request (name line args)
+  (run-hooks 'interop-before-call-hook)
   (let ((coding-system-for-write 'utf-8-unix)
         (write-region-inhibit-fsync t))
     (write-region (concat (mapconcat #'interop--text `(,name ,line ,@args) "\t") "\n")
@@ -36,8 +41,9 @@
           (t (interop--stop 1)))))
 
 ;; Emacs can't read a named pipe one line at a time, so `cat' reads it.
-;; The first call starts `cat' and sends program_started.
-(defun interop-exec (name line &rest args)
+;; The first call starts `cat' and sends program_started. A runner that sends
+;; its own events calls this before the program starts, so they come after it.
+(defun interop-connect ()
   (unless interop--replies
     (setq interop--replies
           (make-process :name "interop" :command (list "cat" (getenv "INTEROP_REPLIES"))
@@ -45,7 +51,10 @@
                         :sentinel #'ignore
                         :filter (lambda (_process text)
                                   (setq interop--unread (concat interop--unread text)))))
-    (interop--request "program_started" 0 nil))
+    (interop--request "program_started" 0 nil)))
+
+(defun interop-exec (name line &rest args)
+  (interop-connect)
   (interop--request name line args))
 
 (defun interop-call (name line returns &rest args)
