@@ -32,12 +32,17 @@
    "[\t\n\r\\]" (lambda (c) (pcase c ("\t" "\\t") ("\n" "\\n") ("\r" "\\r") (_ "\\\\")))
    text t t))
 
-(defun worlds--send (&rest fields)
+(defun worlds--queue (fields)
   (push (concat (mapconcat (lambda (field) (worlds--escape (format "%s" field))) fields "\t") "\n")
         worlds--events))
 
+(defun worlds--send (&rest fields)
+  (worlds--flush-stdout)
+  (worlds--queue fields))
+
 ;; The events wait in a list until the next call, or the end of the run.
 (defun worlds--flush ()
+  (worlds--flush-stdout)
   (when worlds--events
     (when (getenv "INTEROP_CALLS")
       (let ((coding-system-for-write 'utf-8-unix)
@@ -69,7 +74,25 @@
       (worlds--send "@variable_changed" line (pop names-and-values)
                     (worlds--value (pop names-and-values))))))
 
+;; The run makes `standard-output' this function, so Emacs calls it with each
+;; character that `princ', `print', `prin1', `terpri' and `pp' print. The
+;; text waits until the line changes or another event is sent.
+(defvar worlds--stdout nil)
+(defvar worlds--stdout-line nil)
+
+(defun worlds--flush-stdout ()
+  (when worlds--stdout
+    (worlds--queue (list "@stdout_written" worlds--stdout-line (apply #'string (nreverse worlds--stdout))))
+    (setq worlds--stdout nil)))
+
+(defun worlds--stdout-char (char)
+  (unless (eql worlds--stdout-line worlds--line)
+    (worlds--flush-stdout)
+    (setq worlds--stdout-line worlds--line))
+  (push char worlds--stdout))
+
 (defun worlds--start ()
+  (setq standard-output #'worlds--stdout-char)
   (when (and (getenv "INTEROP_CALLS") (require 'interop nil t))
     (if (boundp 'interop-before-call-hook)
         (add-hook 'interop-before-call-hook #'worlds--flush)
