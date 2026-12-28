@@ -55,6 +55,10 @@ run_program() {
     done
     wait "${pid}"
     exit_code=$?
+    # The program can send its last events just before it stops.
+    while read -r -t 0.1 -u 3 line; do
+        echo "${line}" >> "${program_dir}/calls.txt"
+    done
 
     exec 3>&- 4>&-
     rm "${calls}" "${replies}"
@@ -75,12 +79,29 @@ check "maze: the program's output is its own" "$(cat "${work_dir}/maze/output.tx
 check "maze: the exit code is 0" "${exit_code}" "0"
 
 run_program "${work_dir}/maze" 3 "$(printf 'error\tOuch')"
-check "maze: an error reply stops the program after 3 calls" "$(wc -l < "${work_dir}/maze/calls.txt" | tr -d ' ')" "4"
+check "maze: an error reply stops the program after 3 calls" "$(grep -vc '^@' "${work_dir}/maze/calls.txt")" "3"
 check "maze: an error reply gives exit code 1" "${exit_code}" "1"
 
 run_program "${work_dir}/maze" 4 "done"
-check "maze: a done reply stops the program after 4 calls" "$(wc -l < "${work_dir}/maze/calls.txt" | tr -d ' ')" "5"
+check "maze: a done reply stops the program after 4 calls" "$(grep -vc '^@' "${work_dir}/maze/calls.txt")" "4"
 check "maze: a done reply gives exit code 0" "${exit_code}" "0"
+
+# The traced copy reports what each line sets, and a function's last line.
+cp -r "${programs_dir}/variables" "${work_dir}/variables"
+"${bin_dir}/build-program.sh" "${work_dir}/variables" 2> /dev/null
+rm "${work_dir}/variables/main.el"
+run_program "${work_dir}/variables" 0 ""
+check "variables: each line arrives with what it changed" "$(cat "${work_dir}/variables/calls.txt")" "$(cat "${programs_dir}/variables/expected_calls.txt")"
+
+# After 10,000 lines the program carries on untraced.
+cp -r "${programs_dir}/line-limit" "${work_dir}/line-limit"
+"${bin_dir}/build-program.sh" "${work_dir}/line-limit" 2> /dev/null
+rm "${work_dir}/line-limit/main.el"
+run_program "${work_dir}/line-limit" 0 ""
+check "line-limit: 10,000 lines are sent" "$(grep -c '^@line_started' "${work_dir}/line-limit/calls.txt")" "10000"
+check "line-limit: the limit is sent once" "$(grep '^@lines_stopped' "${work_dir}/line-limit/calls.txt")" "$(printf '@lines_stopped\t7')"
+check "line-limit: the calls after the limit arrive" "$(tail -n 1 "${work_dir}/line-limit/calls.txt")" "$(printf 'move\t8')"
+check "line-limit: the program finishes" "$(cat "${work_dir}/line-limit/output.txt")" "20000"
 
 # A program that doesn't compile fails to build, and the error names the line its form starts on.
 cp -r "${programs_dir}/does-not-compile" "${work_dir}/does-not-compile"

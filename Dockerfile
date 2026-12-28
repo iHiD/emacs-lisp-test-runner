@@ -13,4 +13,5 @@ ENV LANG=en_US.UTF-8
 
 WORKDIR /opt/test-runner
 COPY . .
+RUN emacs -batch -f batch-byte-compile program/worlds-trace.el
 ENTRYPOINT ["/opt/test-runner/bin/run.sh"]

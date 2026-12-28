@@ -2,8 +2,9 @@
 
 # Synopsis:
 # Run a program once.
-# This runs the main.elc file built by bin/build-program.sh, and passes the
-# INTEROP_CALLS and INTEROP_REPLIES environment variables through to it.
+# This runs the main-traced.elc file built by bin/build-program.sh, or main.elc
+# if the traced copy didn't compile, and passes the INTEROP_CALLS and
+# INTEROP_REPLIES environment variables through to it.
 
 # Arguments:
 # $1: absolute path to the folder that holds the program
@@ -20,13 +21,22 @@ if [ -z "$1" ]; then
     exit 1
 fi
 
+runner_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cd "${1%/}" || exit 1
+
+features='tests.results_per_test\tprograms.stdout'
+if [ -f main-traced.elc ]; then
+    features="${features}\tprograms.executed_lines"
+fi
+
 # The program inherits this open end of the calls pipe, so a caller that reads
 # the pipe until it closes also reads the program's calls.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\tprograms.stdout\n' >&9
+    printf "@launched\t${features}\n" >&9
 fi
 
-cd "${1%/}" || exit 1
-
+if [ -f main-traced.elc ]; then
+    exec emacs -batch -L . -L "${runner_dir}/program" -l worlds-trace -f worlds-trace-run main-traced.elc
+fi
 exec emacs -batch -L . -l main.elc
