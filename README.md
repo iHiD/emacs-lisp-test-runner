@@ -63,7 +63,7 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout`, `programs.structured_errors` and `programs.executed_lines`, separated by tabs.
 The run leaves out `programs.executed_lines` if the traced copy didn't compile.
 
 ### The tracer
@@ -89,6 +89,23 @@ Each function binds the current line again, so the caller's line comes back when
 The tracer also keeps a list of the calls it is in, with the line each was called from.
 
 The image compiles `program/worlds-trace.el` when it is built, because the tracer runs much faster compiled.
+
+### Errors
+
+The build sends each error that the compiler shows as `@error_raised` on the calls pipe, with its line, `file`, `start_column` and `raw`.
+The type is the error's symbol, such as `wrong-type-argument`.
+
+- A reader error is sent with the kind `syntax`.
+  A stray `)` names its own line and column.
+  A missing `)` names the line and column of the form it leaves open, found by reading the file one form at a time.
+- Any other error from the compiler, such as a malformed `let`, is a `compile` error.
+  The compiler gives the position of the top-level form, so an error inside a long `defun` names the `defun`'s line.
+  A warning, such as a call to a function that is never defined, lets the build pass and isn't sent.
+- An error while the traced program runs is a `runtime` error with the error's symbol and message, and the line it happened on.
+  It has one `@error_frame_added` for each call in `main.el` that it happened in, the innermost first, and the top level last with no function name.
+  Emacs then prints the error's message on the error output, without its backtrace, and stops with the exit code 255.
+  An error that the program catches with `condition-case` or `ignore-errors` isn't sent.
+  If the traced copy didn't compile, a runtime error sends no event.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

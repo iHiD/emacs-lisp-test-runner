@@ -82,7 +82,8 @@
   (let ((file (expand-file-name (pop command-line-args-left))))
     (worlds--start)
     (unwind-protect
-        (load file nil t t)
+        (handler-bind ((error #'worlds--runtime-error))
+          (load file nil t t))
       (worlds--flush))))
 
 ;;;; The build
@@ -323,5 +324,79 @@ around it that was read from the file."
     (unless (eq (byte-compile-file file) t)
       (when (file-exists-p traced) (delete-file traced))
       (kill-emacs 1))))
+
+;;;; Errors
+
+(defun worlds--error-line (line)
+  (if (and line (> line 0)) line ""))
+
+;; Emacs prints the error after this, and stops. The events hold the lines,
+;; so the backtrace of compiled code that Emacs would print is left out.
+(defun worlds--runtime-error (err)
+  (setq backtrace-on-error-noninteractive nil)
+  (worlds--send "@error_raised" "runtime" (worlds--error-line worlds--line) (car err)
+                (error-message-string err) "file" "main.el")
+  ;; Each frame holds a function's name and the line it was called from.
+  (let ((line worlds--line))
+    (dolist (frame worlds--frames)
+      (worlds--send "@error_frame_added" (worlds--error-line line) "main.el" (car frame))
+      (setq line (cdr frame)))
+    (worlds--send "@error_frame_added" (worlds--error-line line) "main.el" ""))
+  (worlds--flush))
+
+(defvar worlds--error-type nil)
+
+(defun worlds--note-error-type (error-info &rest _)
+  (setq worlds--error-type (if (consp error-info) (car error-info) 'error)))
+
+;; The reader reports a missing bracket at the end of the file. The form that
+;; it doesn't close is the first one that can't be read whole.
+(defun worlds--unclosed-form ()
+  (save-excursion
+    (goto-char (point-min))
+    (let ((done nil))
+      (while (not done)
+        (forward-comment (buffer-size))
+        (condition-case nil
+            (if (eobp) (setq done t) (forward-sexp))
+          (error (setq done t))))
+      (point))))
+
+(defun worlds--compile-error (message position)
+  (let* ((type worlds--error-type)
+         ;; The reader names the compiler's buffer.
+         (message (replace-regexp-in-string ":  \\*Compiler Input\\*\\'" "" message t t))
+         (kind (if (memq type '(end-of-file invalid-read-syntax)) "syntax" "compile"))
+         (file (if (stringp byte-compile-current-file) (file-name-nondirectory byte-compile-current-file) "main.el"))
+         line column)
+    (with-current-buffer byte-compile-current-buffer
+      (save-excursion
+        (goto-char (cond ((eq type 'end-of-file) (worlds--unclosed-form))
+                         ((integer-or-marker-p position) (min (max position (point-min)) (point-max)))
+                         (t (point-min))))
+        (setq line (line-number-at-pos nil t)
+              column (1+ (current-column)))))
+    ;; An invalid read syntax names its own line and column.
+    (when (and (eq type 'invalid-read-syntax)
+               (string-match ", \\([0-9]+\\), \\([0-9]+\\)\\'" message))
+      (setq line (string-to-number (match-string 1 message))
+            column (string-to-number (match-string 2 message))))
+    (when (getenv "INTEROP_CALLS")
+      (worlds--send "@error_raised" kind line (or type "error") message "file" file
+                    "start_column" column "raw" (format "%s:%d:%d: Error: %s" file line column message))
+      (worlds--flush))
+    (setq worlds--error-type nil)))
+
+;; The build loads this file and calls this before it byte-compiles the
+;; program, so each error the compiler shows is also sent as an event.
+(defun worlds-trace-report-errors ()
+  (require 'bytecomp)
+  (advice-add 'byte-compile-report-error :before #'worlds--note-error-type)
+  (let ((log byte-compile-log-warning-function))
+    (setq byte-compile-log-warning-function
+          (lambda (string position fill level)
+            (funcall log string position fill level)
+            (when (eq level :error)
+              (worlds--compile-error string position))))))
 
 (provide 'worlds-trace)
