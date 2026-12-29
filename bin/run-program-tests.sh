@@ -75,7 +75,7 @@ rm "${work_dir}/maze/main.el"
 
 run_program "${work_dir}/maze" 0 ""
 check "maze: every call arrives with its line" "$(cat "${work_dir}/maze/calls.txt")" "$(cat "${programs_dir}/maze/expected_calls.txt")"
-check "maze: the program's output is its own" "$(cat "${work_dir}/maze/output.txt")" "The way is clear."
+check "maze: what the program prints is sent with its line" "$(cat "${work_dir}/maze/output.txt")" ""
 check "maze: the exit code is 0" "${exit_code}" "0"
 
 run_program "${work_dir}/maze" 3 "$(printf 'error\tOuch')"
@@ -100,8 +100,8 @@ rm "${work_dir}/line-limit/main.el"
 run_program "${work_dir}/line-limit" 0 ""
 check "line-limit: 10,000 lines are sent" "$(grep -c '^@line_started' "${work_dir}/line-limit/calls.txt")" "10000"
 check "line-limit: the limit is sent once" "$(grep '^@lines_stopped' "${work_dir}/line-limit/calls.txt")" "$(printf '@lines_stopped\t7')"
-check "line-limit: the calls after the limit arrive" "$(tail -n 1 "${work_dir}/line-limit/calls.txt")" "$(printf 'move\t8')"
-check "line-limit: the program finishes" "$(cat "${work_dir}/line-limit/output.txt")" "20000"
+check "line-limit: the calls after the limit arrive" "$(grep '^move' "${work_dir}/line-limit/calls.txt")" "$(printf 'move\t8')"
+check "line-limit: the program finishes" "$(tail -n 1 "${work_dir}/line-limit/calls.txt")" "$(printf '@stdout_written\t9\t20000')"
 
 # A program that doesn't compile fails to build, and the error names the line its form starts on.
 cp -r "${programs_dir}/does-not-compile" "${work_dir}/does-not-compile"

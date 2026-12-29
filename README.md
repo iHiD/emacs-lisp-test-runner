@@ -63,8 +63,8 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout`, `programs.structured_errors` and `programs.executed_lines`, separated by tabs.
-The run leaves out `programs.executed_lines` if the traced copy didn't compile.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout`, `programs.structured_errors`, `programs.executed_lines` and `programs.stdout_per_line`, separated by tabs.
+The run leaves out `programs.executed_lines` and `programs.stdout_per_line` if the traced copy didn't compile.
 
 ### The tracer
 
@@ -106,6 +106,13 @@ The type is the error's symbol, such as `wrong-type-argument`.
   Emacs then prints the error's message on the error output, without its backtrace, and stops with the exit code 255.
   An error that the program catches with `condition-case` or `ignore-errors` isn't sent.
   If the traced copy didn't compile, a runtime error sends no event.
+
+### Output
+
+The traced run makes `standard-output` a function, so it receives each character that `princ`, `print`, `prin1`, `terpri` and `pp` print.
+It sends the text as `@stdout_written` with the line that printed it, before each new line, variable change and call, and when the program ends.
+A function brings back its caller's line when it returns, so `(princ (greet))` sends what `greet` prints with `greet`'s lines, and the rest with the caller's line.
+Text printed with `(princ x t)` goes straight to the output, and `message` writes to the error output, so neither is sent.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

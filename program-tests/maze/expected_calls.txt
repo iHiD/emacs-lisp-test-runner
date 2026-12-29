@@ -1,4 +1,4 @@
-@launched	tests.results_per_test	programs.stdout	programs.structured_errors	programs.executed_lines
+@launched	tests.results_per_test	programs.stdout	programs.structured_errors	programs.executed_lines	programs.stdout_per_line
 program_started	0
 @line_started	5
 @line_started	9
@@ -15,5 +15,6 @@ turn_left	10
 @line_started	11
 can_move	11
 @line_started	12
+@stdout_written	12	The way is clear.\n
 @line_started	13
 move	13
